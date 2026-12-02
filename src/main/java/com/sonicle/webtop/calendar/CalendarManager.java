@@ -3484,13 +3484,13 @@ public class CalendarManager extends BaseManager implements SharedManager, ICale
 		
 		try {
 			checkRightsOnCalendar(calendarId, FolderShare.FolderRight.READ);
-			con = WT.getConnection(SERVICE_ID);
 			
 			Map<String, String> tagNamesByIdMap = coreMgr.listTagNamesById();
 			BitFlags<EventProcessOpt> processOpts = BitFlags.with(EventProcessOpt.RECUR, EventProcessOpt.RECUR_EX, EventProcessOpt.ATTENDEES, EventProcessOpt.ATTACHMENTS, EventProcessOpt.TAGS, EventProcessOpt.CUSTOM_VALUES);
 			String prodId = ICalendarUtils.buildProdId(ManagerUtils.getProductName());
 			String icalPre = "BEGIN:VCALENDAR\r\n"+ICalendarUtils.newCalendar(prodId, null).getProperties();
 			String icalEnd = "END:VCALENDAR\r\n";
+			
 			IOUtils.copy(IOUtils.toInputStream(icalPre, StandardCharsets.UTF_8), out);
 			con = WT.getConnection(SERVICE_ID);
 			eventDao.lazy_viewOnlineEventObjectsByCalendarSinceCondition(

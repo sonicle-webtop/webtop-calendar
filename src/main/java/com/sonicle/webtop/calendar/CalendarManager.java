@@ -2700,12 +2700,8 @@ public class CalendarManager extends BaseManager implements SharedManager, ICale
 		if (ve == null) throw new WTParseException("Calendar object does not contain any events");
 		final String uid = ICalendarUtils.getUidValue(ve);
 		if (StringUtils.isBlank(uid)) throw new WTParseException("Event object does not provide a valid Uid");
-		final InternetAddress iaOrganizer = ICalendarUtils.getOrganizerAddress(ve);
-		if (iaOrganizer == null) throw new WTParseException("Event object does not provide a valid Organizer");
 		
 		try {
-			con = WT.getConnection(SERVICE_ID, false);
-			
 			// By default the search scope is wide (personal + incoming) to 
 			// allow for eg. to reply to an invitation even if a user is 
 			// acting on behalf another: tipically mailbox and calendars are shared.
@@ -2715,6 +2711,9 @@ public class CalendarManager extends BaseManager implements SharedManager, ICale
 				// Organizer -(invite)-> Attendee
 				// The organizer sends a REQUEST to an attendee when creates a new 
 				// appointment and also when makes some modifications to a placed one
+				
+				final InternetAddress iaOrganizer = ICalendarUtils.getOrganizerAddress(ve);
+				if (iaOrganizer == null) throw new WTParseException("Event object does not provide a valid Organizer");
 				
 				EventBase.Visibility defVisibility = EventBase.Visibility.PUBLIC;
 				EventBase.Transparency defTransparency = EventBase.Transparency.OPAQUE;
@@ -2737,6 +2736,8 @@ public class CalendarManager extends BaseManager implements SharedManager, ICale
 					.withDefaultTransparency(defTransparency)
 					.withDefaultAttendeeNotify(false);
 				EventInput eventInput = input.parseEventObject(ve);
+				
+				con = WT.getConnection(SERVICE_ID, false);
 				
 				// A REQUEST may target a single occurrence of an existing recurring
 				// series instead of the master: in that case the VEVENT carries a
@@ -2881,6 +2882,8 @@ public class CalendarManager extends BaseManager implements SharedManager, ICale
 				final Attendee att = ICalendarUtils.getAttendee(ve);
 				if (att == null) throw new WTParseException("Event object does not provide any attendees");
 				
+				con = WT.getConnection(SERVICE_ID, false);
+				
 				final ICalendarUtils.RRInstanceInfo replyInstanceInfo = ICalendarUtils.extractRRInstanceInfo(ve);
 				final boolean reqTargetsSeriesInstance = replyInstanceInfo != null;
 				final String lookupUid = reqTargetsSeriesInstance ? replyInstanceInfo.masterUid : uid;
@@ -2908,11 +2911,25 @@ public class CalendarManager extends BaseManager implements SharedManager, ICale
 				// The organizer after cancelling the event send a mail message
 				// to all attendees telling to update their saved information.
 				
+				final InternetAddress iaOrganizer = ICalendarUtils.getOrganizerAddress(ve);
+				if (iaOrganizer == null) throw new WTParseException("Event object does not provide a valid Organizer");
+				
+				con = WT.getConnection(SERVICE_ID, false);
+				
 				final ICalendarUtils.RRInstanceInfo cancelInstanceInfo = ICalendarUtils.extractRRInstanceInfo(ve);
 				final boolean reqTargetsSeriesInstance = cancelInstanceInfo != null;
 				final String lookupUid = reqTargetsSeriesInstance ? cancelInstanceInfo.masterUid : uid;
 				final String lookupEventId = doEventLookupId(con, scope, lookupUid);
 				if (lookupEventId == null) throw new WTNotFoundException("Event not found [{}]", lookupUid);
+				
+				// Only the organizer can cancel: the lookup is by UID alone, so
+				// without this check anyone knowing the UID could remove the event.
+				// The reference is the organizer saved on the series master.
+				final Event savedEvent = doEventGet(con, lookupEventId, BitFlags.noneOf(EventProcessOpt.class));
+				if (savedEvent == null) throw new WTNotFoundException("Event not found [{}]", lookupEventId);
+				if (!StringUtils.equalsIgnoreCase(iaOrganizer.getAddress(), savedEvent.getOrganizerAddress())) {
+					throw new WTConstraintException("Cancellation Organizer [{}] does not match the event's one [{}]", iaOrganizer.getAddress(), savedEvent.getOrganizerAddress());
+				}
 				
 				final EventInstanceId iidTarget = reqTargetsSeriesInstance ? EventInstanceId.buildInstance(lookupEventId, cancelInstanceInfo.instanceDate) : EventInstanceId.buildMaster(lookupEventId);
 				final InstanceInfo instanceInfo = doEventGetInstanceInfo(con, iidTarget);
